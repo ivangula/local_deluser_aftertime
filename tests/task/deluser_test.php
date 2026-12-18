@@ -93,4 +93,77 @@ final class deluser_test extends \advanced_testcase {
         $this->assertTrue($this->is_deleted($old->id));
         $this->assertFalse($this->is_deleted($new->id));
     }
+
+    /**
+     * Filter values and which auth types are expected to be deleted.
+     *
+     * @return array
+     */
+    public static function filter_provider(): array {
+        return [
+            'email only'  => ['email', ['email' => true, 'manual' => false]],
+            'manual only' => ['manual', ['email' => false, 'manual' => true]],
+            'all'         => ['email_manual', ['email' => true, 'manual' => true]],
+        ];
+    }
+
+    /**
+     * Global rule deletes only users matching the filter.
+     *
+     * @dataProvider filter_provider
+     * @param string $filter
+     * @param array $expected
+     */
+    public function test_global_rule_respects_filter(string $filter, array $expected): void {
+        // Uhr einfrieren, Regel setzen, je einen email- und manual-Nutzer anlegen.
+        $clock = $this->mock_clock_with_frozen();
+        $this->set_global_rule(30, 'DAY', $filter);
+        $generator = $this->getDataGenerator();
+
+        $email = $generator->create_user([
+            'auth' => 'email',
+            'timecreated' => $clock->now()->modify('-31 days')->getTimestamp(),
+        ]);
+
+        $manual = $generator->create_user([
+            'auth' => 'manual',
+            'timecreated' => $clock->now()->modify('-31 days')->getTimestamp(),
+        ]);
+
+        // Task laufen lassen.
+        $this->run_task();
+
+        // Für jede auth-Art prüfen:
+        $this->assertSame($expected['email'], $this->is_deleted($email->id));
+        $this->assertSame($expected['manual'], $this->is_deleted($manual->id));
+    }
+
+    public function test_global_rule_switch_controls_task(): void {
+        $clock = $this->mock_clock_with_frozen();
+        $this->set_global_rule(30, 'DAY', 'email_manual');
+        set_config('deluser_aftertime_on_off', 0);
+        $generator = $this->getDataGenerator();
+
+        $oldemail = $generator->create_user([
+            'auth' => 'email',
+            'timecreated' => $clock->now()->modify('-31 days')->getTimestamp(),
+        ]);
+
+        $oldmanual = $generator->create_user([
+            'auth' => 'manual',
+            'timecreated' => $clock->now()->modify('-31 days')->getTimestamp(),
+        ]);
+
+        $this->run_task();
+
+        $this->assertFalse($this->is_deleted($oldmanual->id));
+        $this->assertFalse($this->is_deleted($oldemail->id));
+
+        set_config('deluser_aftertime_on_off', 1);
+
+        $this->run_task();
+
+        $this->assertTrue($this->is_deleted($oldmanual->id));
+        $this->assertTrue($this->is_deleted($oldemail->id));
+    }
 }
