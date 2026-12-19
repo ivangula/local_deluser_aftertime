@@ -113,7 +113,6 @@ final class deluser_test extends \advanced_testcase {
     /**
      * Global rule deletes only users matching the filter.
      *
-     * @dataProvider filter_provider
      * @param string $filter
      * @param array $expected
      */
@@ -140,7 +139,7 @@ final class deluser_test extends \advanced_testcase {
     }
 
     /**
-     * Global rule delete users only when switched on.
+     * Global rule deletes users only when switched on.
      *
      * @return void
      */
