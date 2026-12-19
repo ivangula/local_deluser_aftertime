@@ -16,6 +16,9 @@
 
 namespace local_deluser_aftertime\task;
 
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+
 /**
  * Tests for the scheduled task deluser.
  *
@@ -23,8 +26,8 @@ namespace local_deluser_aftertime\task;
  * @category   test
  * @copyright  2026 Ivan Kolp-Gula <ivan.gula.wien@gmail.com>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
- * @covers     \local_deluser_aftertime\task\deluser
  */
+#[CoversClass(deluser::class)]
 final class deluser_test extends \advanced_testcase {
     protected function setUp(): void {
         parent::setUp();
@@ -114,8 +117,8 @@ final class deluser_test extends \advanced_testcase {
      * @param string $filter
      * @param array $expected
      */
+     #[DataProvider('filter_provider')]
     public function test_global_rule_respects_filter(string $filter, array $expected): void {
-        // Uhr einfrieren, Regel setzen, je einen email- und manual-Nutzer anlegen.
         $clock = $this->mock_clock_with_frozen();
         $this->set_global_rule(30, 'DAY', $filter);
         $generator = $this->getDataGenerator();
@@ -130,14 +133,17 @@ final class deluser_test extends \advanced_testcase {
             'timecreated' => $clock->now()->modify('-31 days')->getTimestamp(),
         ]);
 
-        // Task laufen lassen.
         $this->run_task();
 
-        // Für jede auth-Art prüfen:
         $this->assertSame($expected['email'], $this->is_deleted($email->id));
         $this->assertSame($expected['manual'], $this->is_deleted($manual->id));
     }
 
+    /**
+     * Global rule delete users only when switched on.
+     *
+     * @return void
+     */
     public function test_global_rule_switch_controls_task(): void {
         $clock = $this->mock_clock_with_frozen();
         $this->set_global_rule(30, 'DAY', 'email_manual');
