@@ -73,6 +73,20 @@ final class deluser_test extends \advanced_testcase {
     }
 
     /**
+     * Asserts that a user record was not changed by the task.
+     *
+     * @param \stdClass $before User record before running the task.
+     * @return void
+     */
+    private function assert_user_untouched(\stdClass $before): void {
+        global $DB;
+        $after = $DB->get_record('user', ['id' => $before->id], '*', MUST_EXIST);
+        foreach (['deleted', 'firstname', 'lastname', 'email', 'password'] as $field) {
+            $this->assertSame($before->$field, $after->$field, "Field '{$field}' was changed.");
+        }
+    }
+
+    /**
      * Global rule deletes expired users.
      *
      * @return void
@@ -170,5 +184,107 @@ final class deluser_test extends \advanced_testcase {
 
         $this->assertTrue($this->is_deleted($oldmanual->id));
         $this->assertTrue($this->is_deleted($oldemail->id));
+    }
+
+    /**
+     * The admin user is never deleted, even if he matches the rule.
+     *
+     * @return void
+     */
+    public function test_global_rule_ignores_admin_users(): void {
+        global $CFG;
+        $clock = $this->mock_clock_with_frozen();
+        $this->set_global_rule(30, 'DAY', 'email_manual');
+        $generator = $this->getDataGenerator();
+
+        $oldadmins = $CFG->siteadmins;
+        $newadmin = $generator->create_user([
+            'auth' => 'manual',
+            'timecreated' => $clock->now()->modify('-31 days')->getTimestamp(),
+        ]);
+        $olduser = $generator->create_user([
+            'auth' => 'manual',
+            'timecreated' => $clock->now()->modify('-31 days')->getTimestamp(),
+        ]);
+
+        set_config('siteadmins', $oldadmins . ',' . $newadmin->id);
+
+        $this->run_task();
+
+        $this->assert_user_untouched($newadmin);
+        $this->assertTrue($this->is_deleted($olduser->id));
+
+        set_config('siteadmins', $oldadmins);
+
+        $this->run_task();
+
+        $this->assertTrue($this->is_deleted($newadmin->id));
+    }
+
+    /**
+     * The guest user is never deleted, even if he matches the rule.
+     *
+     * @return void
+     */
+    public function test_guest_user_is_never_deleted(): void {
+        $this->set_global_rule(30, 'DAY', 'manual');
+        $guest = guest_user();
+
+        $other = $this->getDataGenerator()->create_user([
+            'auth' => 'manual',
+            'timecreated' => $guest->timecreated,
+        ]);
+
+        $this->run_task();
+
+        $this->assert_user_untouched($guest);
+        $this->assertTrue($this->is_deleted($other->id));
+    }
+
+    /**
+     * The guest user is detected by $CFG->siteguest, not by a fixed id.
+     *
+     * @return void
+     */
+    public function test_guest_user_with_other_id_is_never_deleted(): void {
+        $clock = $this->mock_clock_with_frozen();
+        $this->set_global_rule(30, 'DAY', 'manual');
+
+        $guest = $this->getDataGenerator()->create_user([
+            'auth' => 'manual',
+            'timecreated' => $clock->now()->modify('-31 days')->getTimestamp(),
+        ]);
+        set_config('siteguest', $guest->id);
+
+        $this->run_task();
+
+        $this->assertTrue(isguestuser($guest));
+        $this->assert_user_untouched($guest);
+    }
+
+    /**
+     * Deleted users stay untouched.
+     *
+     * @return void
+     */
+    public function test_deleted_users_are_ignored_by_task(): void {
+        $clock = $this->mock_clock_with_frozen();
+        $this->set_global_rule(30, 'DAY', 'email_manual');
+        $generator = $this->getDataGenerator();
+
+        $olddeleteduser = $generator->create_user([
+            'auth' => 'manual',
+            'timecreated' => $clock->now()->modify('-31 days')->getTimestamp(),
+            'deleted' => 1,
+        ]);
+        $olduser = $generator->create_user([
+            'auth' => 'manual',
+            'timecreated' => $clock->now()->modify('-31 days')->getTimestamp(),
+        ]);
+
+        $this->run_task();
+
+        $this->assertTrue($this->is_deleted($olduser->id));
+        $this->assert_user_untouched($olddeleteduser);
     }
 }
